@@ -96,4 +96,6 @@
 - 2026-11-11：发布前检查确认项目源码、测试、示例、规范、交接文档、npm 锁文件和 `minilang/web_static` 均需纳入仓库；忽略 Python/Node 依赖与缓存、TypeScript 构建元数据、虚拟环境、打包产物及本地密钥配置。密钥扫描未发现凭据；`.gitignore` 已新增并确认生成缓存被排除、生产静态资源被纳入。
 - 已创建私有仓库 [`Dexter637/minilang-compiler`](https://github.com/Dexter637/minilang-compiler)，默认分支 `main`；首次提交和推送待完成。
 - 2026-11-11：完整项目首次提交 `441ab06` 已推送至 `main`，共 83 个文件，含前端源码、随 Python 包发布的静态资源、Python API/编译器、测试、案例、锁文件和项目文档；未纳入 `node_modules`、Python 缓存/字节码、TypeScript 构建缓存或本地密钥配置。
-- 发布完成；后续提交可直接使用本地 `origin/main` 跟踪关系。
+- 已追加交接记录提交 `e298f0c`。通过 GitHub API/本机 Credential Manager 核验远端为私有仓库、默认分支为 `main`，远端 HEAD 为 `e298f0c2cdf5e112fc8bd8e28a568a1a7dabdc63`；远端存在 `.gitignore`、本交接文档和两个生产静态资源。工作区干净，`main` 跟踪 `origin/main`。
+- GitHub 插件连接目前返回空仓库列表，读取该私有仓库时返回 404；不影响本机 Git Credential Manager 的推送和读取。若后续要用插件直接操作此私有仓库，需要在 GitHub 连接的仓库访问设置中授权它访问此仓库。
+- 发布完成；本轮仅新增 `.gitignore` 和发布交接记录，未重跑编译器/前端测试；此前 v1 验收结果见上文。后续提交可直接使用本地 `origin/main` 跟踪关系。
