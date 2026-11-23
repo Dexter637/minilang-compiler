@@ -153,6 +153,19 @@ int main() {
 - 优化开关；源码一改，旧产物立即标记过期且禁止下载；
 - 桌面端左右布局，窄屏自动改为上下布局。
 
+### 一个 Lean 4 形式化内核
+
+`lean/` 目录是与 Python 工程同语义的 Lean 4 形式化内核（Lean 4.33.1，仅依赖 core，不引入 Mathlib），按课程任务书四阶段组织，全部定理经 Lean 内核完整校验（无 sorry）：
+
+| 阶段 | 模块 | 核心结论 |
+|---|---|---|
+| 一 | `Stage1/Arith.lean` | `inductive Expr`（算术+布尔十构造子）、关联列表环境、`eval`/`beval` 双求值器与环境引理 |
+| 二 | `Stage2/Optimize.lean` | **`optimize_sound`**：常量折叠与代数化简保持 `eval` 语义（结构归纳，全称定理） |
+| 三 | `Stage3/Stmt.lean` | 状态/异常单子解释器 + 大步操作语义 `Eval`，**双向一致性**（`eval_iff_runF`） |
+| 四 | `Stage4/Instr.lean` | 栈式 VM ISA + 编译器 + **`compile_correct`**：编译产物终态与源语义严格一致 |
+
+在 `lean/` 下执行 `lake build` 即构建全部模块并运行各阶段 `#eval` 冒烟用例；`docs/` 内含四份阶段实验报告（DOCX/PDF 及生成脚本）。
+
 ### 目录结构
 
 | 路径 | 内容 |
@@ -161,6 +174,9 @@ int main() {
 | `minilang/tests/` | Python 回归测试 |
 | `minilang/web_static/` | 前端构建产物（随包发布，用户无需 Node.js） |
 | `web/` | 前端源码（React + TypeScript + Vite）及**一键启动脚本** `start-workbench.bat` |
+| `lean/` | Lean 4 形式化内核（四阶段，见上） |
+| `docs/` | 四份阶段实验报告（DOCX/PDF）与生成脚本 |
+| `tools/` | 实验报告生成辅助脚本与插图 |
 | `examples/` | 示例程序 `factorial.ml`、`control_flow.ml` |
 | `testcases/` | 21 个带预期结果的测试用例、批量执行器 `run_cases.py`（见 [testcases/README.md](testcases/README.md)） |
 
@@ -220,7 +236,9 @@ else:
 | [MiniLang-Compiler-Spec.md](MiniLang-Compiler-Spec.md) | 技术规格（权威基准：语义、语法、字节码、VM） |
 | [LANGUAGE-REFERENCE.md](LANGUAGE-REFERENCE.md) | 语言规则速查 + 测试用例矩阵 |
 | [FRONTEND-DEV.md](FRONTEND-DEV.md) | 图形工作台的前端开发规范与 API 契约 |
-| [HANDOFF.md](HANDOFF.md) | 项目交接、开发阶段与验收记录 |
+| [IEEE模板规范.md](IEEE模板规范.md) | IEEE Transactions 中文课程论文排版规范（自教师模板逐项提取） |
+| [HANDOFF.md](HANDOFF.md) | 项目交接、开发阶段与验收记录（含四阶段形式化内核完成记录） |
+| [docs/](docs/) | 四份阶段实验报告：任务描述、设计决策、核心代码、证明思路、运行验证、工程对照 |
 | [testcases/README.md](testcases/README.md) | 测试用例集：覆盖点、已验证的正确输出与退出值 |
 
 ---
@@ -229,4 +247,6 @@ else:
 
 编译器核心与 v1 图形工作台均已完成并通过验收：Python 回归测试 89 项、前端测试 13 项、生产构建与打包资源检查通过，实际浏览器端到端流程已验证（阶乘示例输出 `720`、条件循环示例输出 `sum is ten`）。
 
-实现语言为 Python 3.11+ 且仅使用标准库；前端依赖锁定在 `web/package-lock.json`。
+四阶段 Lean 4 形式化内核亦已完成，形成「工程实现 + 形式化证明」的双载体结构：`optimize_sound`（优化等价性，里程碑 1）、解释器与大步语义的双向一致、`compile_correct`（端到端编译正确性，里程碑 2）均通过 Lean 内核校验；改造全程遵守最小破坏性原则（Python 工程零修改），双门禁（Python 回归 89/89、`lake build` 零错误）保持绿色。课程论文与实验报告均已随内核更新。
+
+实现语言为 Python 3.11+ 且仅使用标准库；前端依赖锁定在 `web/package-lock.json`；形式化内核依赖 Lean 4.33.1 工具链（`lean/lean-toolchain` 已固定版本）。

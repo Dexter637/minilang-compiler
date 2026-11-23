@@ -1,0 +1,6 @@
+name = "MiniLang"
+version = "0.1.0"
+defaultTargets = ["MiniLang"]
+
+[[lean_lib]]
+name = "MiniLang"

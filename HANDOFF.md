@@ -1,101 +1,141 @@
-# MiniLang Compiler 项目交接
+# HANDOFF — MiniLang 四阶段 Lean 4 形式化改造（已完成）
 
-## 项目依据
+> **状态：全部完成（2026-11-22）。** 四阶段内核、四份阶段 PDF、主实验报告更新均已交付，
+> 双门禁终态绿色。本文档其余章节保留为实施过程记录（含设计决策与已知差异），供复查。
+> 更新时间：2026-11-22（Asia/Shanghai）
 
-- 需求文档：[MiniLang-Compiler-Spec.md](MiniLang-Compiler-Spec.md)
-- 实现语言：Python 3.11+，仅使用标准库。
-- 范围：MiniLang 编译器、静态语义、TAC/CFG、优化、字节码验证器、栈式 VM、CLI 和本机图形化工作台。图形页面是用户新增的 v1 硬性要求；交互式 AST/CFG 图仍属于可选后续项目。
+---
 
-## 开发计划
+## 一、项目使命（一句话）
 
-1. 基础设施：包结构、源码位置、稳定诊断、词法分析。
-2. 前端语法：不可变 AST、递归下降语句解析、Pratt 表达式解析。
-3. 语义：函数预收集、作用域/类型/槽分配、确定赋值、返回路径。
-4. TAC/CFG：表达式与控制流降级、短路求值、CFG 校验与转储。
-5. 后端：字节码模型/序列化/验证器、VM 调用帧与运行时诊断。
-6. 正确性：覆盖各阶段的测试与端到端语义检查。
-7. 优化：数据流、常量折叠/传播、活跃性、CSE、DCE、CFG 清理。
-8. 发布整理：CLI、示例、README、稳定输出与兼容性说明。
-9. 图形化工作台：本机 React 页面、CodeMirror 编辑器、Python 本地 API 桥、诊断/运行输出/产物查看与字节码下载。
+在 `D:\workspace\bianyiqi` 仓库内，以**最小破坏性**方式新增一个 Lean 4 形式化内核包，完成四阶段编译器课程任务（AST→求值→优化证明→大步语义→代码生成正确性），最终产出**四份阶段 PDF**；现有 Python 编译器**零修改**，89 个单元测试全程保持绿色作为安全网。
 
-每个阶段按规格 §15.1 的交付门验收；开发时更新本文件状态与下一步。
+## 二、硬性约束（红线，接手人必须遵守）
 
-## 当前进度
+1. **只增不改**：`minilang/**`、`web/**`、`examples/**`、`pyproject.toml`、`FRONTEND-DEV.md`、`.gitignore` 一个字符都不动。所有新工作只发生在 `lean/`（已建）与 `docs/`（待建）两个新目录。
+2. **每个阶段结束必须双门禁**：
+   - Gate A：`python -m unittest discover -s minilang/tests -q`（在仓库根目录跑）→ 必须 **89/89 OK**（约 5.5s）。变红即说明现有编译器被破坏，立即排查。
+   - Gate B：`lake build`（在 `D:\workspace\bianyiqi\lean` 下跑）→ 必须零错误。
+3. **不引 Mathlib**：只依赖 Lean core（`omega`、`simp`、`rw`、`exact`、`induction` 均为 core 自带）。这是已定决策，不为省证明麻烦而破坏。
+4. **封面信息代填**（用户已确认授权）：姓名 `刘澎`｜学号 `2411310217`｜专业 `软件工程`｜班级 `软件 z2402`；**得分/阅卷人栏永远留空**。
+5. 最终交付物是 **四份分阶段 PDF**（用户已确认），存 `docs/`。
 
-- 状态：编译器核心和 v1 本机图形工作台均已实现并通过本轮验收。
-- 已阅读完整需求文档并确认目录初始状态仅有规格文档。
-- 当前阶段：阶段 1–9 均已完成；工作台的 API、UI、打包和验收状态见下方分步记录。
-- 已创建源码/诊断/Token/AST/parser/types/symbols/sema/TAC/CFG/lowering/dataflow/optimizer/bytecode/verifier/VM/API/CLI 模块。
-- Lexer 已覆盖 ASCII 标识符/关键字、十进制整数范围、字符串转义、注释、运算符及位置跨度；快速导入/词法冒烟检查通过（`int main(){ return 1; }` 得到 10 个 token 且无诊断）。
-- Parser 已支持规格语法中的函数、参数、块、局部声明、赋值、条件/循环、返回、空语句、调用及一元/二元表达式；递归 factorial + main 样例词法和解析均无诊断。
-- 按规格允许词法层接收 `2^63` 作为候选字面量，由后续语义层只在一元负号直接操作数位置认可为 `INT64_MIN`。
-- 语义阶段已支持函数签名预收集/前向调用、main 验证、嵌套词法作用域与遮蔽、类型/调用检查、确定赋值分支交汇、确定性局部槽分配、非 void 返回路径检查，以及 `INT64_MIN` 字面量规则；内置 `print` 做特殊调用检查。
-- TAC/CFG 已支持函数槽读写、算术/比较、调用、print、if/while/return、短路 `&&`/`||` 的分支降级、合成 exit、前驱/后继关系、结构校验和文本转储。
-- 后端支持 v1 小端字节码模型/容器往返、结构及栈类型/初始化数据流验证、显式调用帧 VM、递归/输出/步骤限制和有符号算术规则。`compile_source` 的字节码由最终 ModuleIR 汇编产生，优化模式改写后的指令与 CFG 清理会进入产物；TAC 表达式临时值通常直接映射到 VM 操作数栈。
-- `bytecode.assemble(ModuleIR)` 始终以传入的 IR 为权威输入，保留的 TypedProgram provenance 不再绕过优化结果。新增测试对比 compile API 输出与同一 IR 的独立汇编字节，并确认优化分支移除了不可达除零路径。无法直接栈化的重复寄存器引用走确定性的类型化 spill-slot 回退。
-- 优化器有确定性 CFG liveness、常量传播（含跨块的寄存器/槽常量状态与常量分支裁剪）、基本块内常量折叠/CSE、DCE、不可达块清理、顺序块跳转清理及有界固定点；潜在陷阱 DIV/MOD 与副作用指令保留。另提供通用有界数据流求解器。
-- CLI `check/compile/run`、`--no-opt`、AST/IR/bytecode dump、两个示例、`pyproject.toml` 和 README 已加入。示例 CLI check/run/compile 均成功；factorial 输出 `720`，control_flow 输出 `sum is ten`。
-- 规格回查期间修正了短路右操作数的确定赋值可达性、literal bool 条件的可达性/返回证明，以及未优化 `while(true)` 的 CFG 退出边；编译诊断保留 filename 和 source span。
-- 新增 loop/diamond 数据流方程测试，发现并修复 liveness 对 terminator use 未扣除本块 def 的错误；补充调用参数顺序、void 输出和未使用除零仍须保留的运行时陷阱测试。
-- 常量传播现在在迭代上限耗尽时显式报不收敛，不再使用近似状态继续改写。新增源编译确定性字节码检查；运行时诊断显式标记 source location 当前不可用。
-- 语义可达性常量求值扩展到纯常量算术、比较、相等和布尔表达式，并遵循 wrap/division trap 规则；`if(1<2)` 和 `while(3*2==6)` 的返回路径判断已有回归覆盖。
-- AST 对括号内整数字面量保留分组标记，确保 `-2^63` 仅在负号直接作用于字面量时接受；`-(2^63)` 现在稳定报范围诊断。
-- 整数溢出验收改为检查打印出的 `INT64_MIN`，并在优化/未优化两模式核对正负除数下的 truncating division 与 remainder 符号。
-- 规格边界回查明确 `INT64_MIN / -1` 陷阱只针对除法；余数公式在 `INT64_MIN % -1` 时结果为 `0`。VM、优化器及语义常量求值已统一；`/0`、`%0` 均保留运行时陷阱，双模式有回归覆盖。
-- VM `RunResult.exit_code` 保留 main 的有符号语言结果（包含负数）；CLI 将其返回给宿主进程边界处理，不在 VM 内夹断。新增 CLI 单元测试用 mock 注入源代码，不写项目外临时文件。
-- Pratt parser 的高低优先级、左结合和 chained comparison 类型拒绝现在有结构化 AST/语义断言。
-- 循环语义回归确认 while 体可能执行零次，体内赋值不建立循环后 definite assignment；不恒真的循环体 return 也不能证明函数没有 fallthrough。
-- 增加稳定诊断码验收，覆盖重复函数、未解析变量/函数、调用 arity/type mismatch、非法相等类型和错误 return 形状。
-- 新增端到端 conformance 语料，在优化/未优化两种模式验证互递归、作用域遮蔽、字符串相等、布尔输出、循环条件重复、void fallthrough 和短路跳过运行时陷阱；补齐全部比较运算、一元运算、空字符串及 Unicode 标量字符串相等的双模式对照。
-- 字节码 verifier 当前检查常量/类型元数据、长度与指令解码、边界/索引、栈高度与精确类型、局部初始化、调用签名和 max stack；编码前拒绝超限而不截断，API 将编码限额错误返回为诊断。
-- 扩充验收时又修正了优化 CFG 在常量分支改写后的可达性计算，并让 CSE 在槽写入/调用边界清空；新增字符串、`INT64_MIN`、不可达读取和无限循环返回用例。
-- `TypedProgram` 现在保留不可变 `SourceMap` 和只读侧表。Lexer 对超长数字字面量稳定返回范围诊断；parser 能安全接受空 Token 流和缺失 EOF 的流。
-- Parser 顶层错误恢复和语义跨函数诊断累积各有回归；字节码反序列化测试覆盖一个有效容器的所有严格截断前缀及超大常量计数拒绝。
-- TAC 汇编器新增基于寄存器活跃区间干涉图的确定性 spill-slot 复用；顺序使用的 65,536 个 vregs 已验证可用操作数栈汇编且不占用 local slots。验证器 worklist 改用 deque，避免线性指令流退化为队列头部 O(n) 删除。
-- 修正 TAC spill 汇编将可达 `TRAP` 静默编成成功返回的问题：v1 无对应 opcode 时明确拒绝可达 TRAP，不可达块只发结构占位；编译 API 区分 `E_BYTECODE_LIMIT` 和 `E_BYTECODE_INTERNAL`。
-- 增加嵌套短路表达式的跨 CFG 栈值保留用例，并给 verifier 加入两条路径以不同栈高度汇合时的拒绝用例。
-- 函数表上限验收确认 65,535 项的最后索引为 65,534，超一项报 `E_FUNCTION_LIMIT`；参数上限确认 255 可编码/执行，256 报 `E_PARAM_LIMIT`；local-slot 边界确认 65,535 可序列化，65,536 报 `E_SLOT_LIMIT`。
-- 新增优化器 CSE `MOVE` 的端到端手工 TAC 用例；当来源寄存器仍在栈顶且之后还会使用时，栈汇编发 `DUP` 保留原值并创建副本，避免 spill。
-- 栈汇编器现在按操作数出现次数统计 vreg 使用；同一栈顶 vreg 被二元运算重复读取或在同一调用中作为多个实参时，按需发 `DUP`，不增加 typed spill slots。原有非栈顶/多处重复引用仍走安全 spill 回退。
-- 对已从栈消费的 CSE 源值，栈汇编现在会检查同一基本块内的纯定义链；仅重算无陷阱运算，并确认相关 local 在重算前没有写入。回归覆盖 `ADD → PRINT → CSE MOVE → PRINT` 免 spill，以及 local 被改写时保留旧值并回退 spill。
-- 优化差分语料增加参数化的比较/短路/取余/除法分支组合；通用数据流 solver 同时验收前向与后向求解。
-- 新增 DCE 回归：无用纯计算从优化 IR 删除，函数调用/print 副作用保留并执行输出。
-- `serialize()` 现在在 pack 前验证常量类型/范围、严格 UTF-8、版本、函数签名与槽类型、栈上限和代码长度；并验证程序根对象及参数/槽类型容器形状，拒绝无效内存模型且不泄漏底层类型/Unicode/struct 异常。
-- `verify()` 和 VM 入口现在先拒绝错误的程序/函数/常量记录形状、错误版本、非法 UTF-8 及缺少函数名常量池项；损坏的内存模型返回验证诊断，不泄漏属性/哈希异常。
-- 字节码指令发射器在 append 前检查函数代码是否超过 u32 长度；汇编按 verifier 测得的操作数栈峰值拒绝超过 u16 限制的函数。边界测试不分配超大缓冲区。
-- verifier/decoder 增加常量索引越界、local slot 越界、函数引用越界与损坏返回类型 tag 拒绝回归；容器变异测试覆盖 version、flags、bool tag 和函数名索引，并对短有效容器逐字节翻转每一个 bit，确认 decoder 稳定拒绝或交给 verifier 检查；反序列化提前拒绝超限函数/常量计数及非 bytes 输入。Lexer 拒绝字符串中的非 Unicode scalar surrogate，避免错误常量流到后端。
-- Lexer 验收现逐一包含 TokenKind、五种字符串转义、空串、行/块注释、非法字符和未结束字符串/注释诊断。
-- `minilang/tests/` 当前 89 项，覆盖前端/语义、source map/只读契约、稳定诊断码、短路、完整比较/一元/字符串标量语义、优化差分、前向/后向 solver、loop/diamond dataflow、端到端互递归/调用顺序、字节码确定性与序列化往返/截断容器/单 bit 和组合字段变异/损坏字段/非法内存模型、非法分支/常量/slot/函数引用/栈汇合/未初始化/类型、除法/余数零除与溢出边界、IR 栈汇编与 spill 回退、重复操作数 DUP、函数/参数/local-slot/code-length/stack 限额、CSE/DCE/受限重算、副作用保留、可达 TRAP 拒绝、Unicode scalar 校验、优化产物一致性、CLI 和 Web API。原有 79 项编译器回归加 10 项本轮 API/CLI 测试；最终 89 项 unittest 与 compileall 通过。
-- 后续可选改进：继续扩充优化/未优化差分语料和字节码/数据流不变量；评估降低复杂非栈顶重复引用的 typed local spill。spill 是当前后端的安全回退，不影响已验收的语言结果。二进制不包含调试映射，运行时仅提供函数名/字节码偏移（规格允许 source map 可选）。
-- 最近更新：2026-11-11；完成序列化/反序列化边界、单 bit 及组合字段变异、双模式运算对照、重复操作数栈汇编及 `INT64_MIN` 余数边界修正后，已运行上述全量检查。
+## 三、四阶段任务要求（用户原始任务书摘要）
 
-## 前端 v1 分步实施记录
+- **阶段一**：配置 Lean 4/Elan/Lake；`inductive` 定义算术表达式（Add/Sub/Mul/Const）与布尔表达式（Eq/Less/And/Not）AST；定义变量环境 Env（变量名→数值映射+查找）；纯函数 `eval : Expr → Env → Int`。
+- **阶段二**（里程碑 1）：`optimize : Expr → Expr`（常量折叠如 `Add (Const 1) (Const 2) → Const 3`；代数化简如消除 `Add e (Const 0)`）；用**结构归纳法**证明 `∀ (env : Env) (e : Expr), eval env (optimize e) = eval env e`；掌握 `simp`/`rw`/`exact` 策略。
+- **阶段三**：`inductive Stmt`（Assign/Seq/If-Then-Else/While）；用 StateM + Except 单子重构解释器；用 Inductive Propositions 定义 While 语言**大步操作语义**。
+- **阶段四**（里程碑 2）：栈式 VM 的 ISA（Push/Load/Store/BinOp/Jmp/JmpIfFalse 等）；`compile : Stmt → List Instr`；定义 VM 执行语义，证明**运行生成机器码的最终内存状态**与源程序操作语义推导的状态严格一致。
 
-- 步骤 0（规范核对）：已通读 `FRONTEND-DEV.md`、`MiniLang-Compiler-Spec.md` 与本交接文档。确认工作台须通过 Python 标准库同源服务调用既有 `compile_source`、VM、IR 格式化和字节码序列化；`check/compile/run` 语义与 CLI 参数/输出保持兼容。仓库已有编译器、两个示例和 79 项 Python 回归测试，尚无前端、Web 服务或 Git 元数据。当前 Node 为 24.19.0、Python 为 3.12.4。
-- 步骤 1（前端骨架）：完成 `web/` React 19 + TypeScript + Vite 项目、精确版本 `package-lock.json`、固定 127.0.0.1:5173 开发服务器/API 代理和 `minilang/web_static/` 构建目标。首次 `npm ci` 安装 174 个包；Vite 首次沙箱构建遇到 Windows `realpath` EPERM，在授权构建环境复跑成功。安装时曾报告 4 项 npm audit 漏洞，步骤 7 已更新修复版本并确认 0 vulnerabilities。当前骨架通过 TypeScript 构建；尚未实现用户界面和 API。
-- 步骤 2（编辑器）：接入 CodeMirror 6，提供行号、撤销/重做、Tab 四空格缩进、括号匹配、当前行提示、行折叠滚动和 MiniLang 关键字/类型/内置 `print`/标识符/整数/字符串/注释/运算符高亮。添加本地 `.ml` 打开、`program.ml` 源码保存及 localStorage 草稿，默认内容为 factorial 示例。已加 2 项 Vitest/Testing Library 行为测试并通过；jsdom 首轮测试出现 CodeMirror 非致命 `getClientRects` 警告，步骤 4 加入测试 shim 后已消除。首次测试发现自定义 token class 映射及 jsdom File.text 差异，均已修复。当前页面仍待接入示例 API、诊断、运行和产物查看。
-- 步骤 3（Python 本机服务）：新增 `minilang.web` 标准库 HTTP 服务，固定绑定 `127.0.0.1`；实现 `/api/health`、固定允许列表 `/api/examples`、`/api/compile`、`/api/run`、同源静态资源服务、清晰的缺失构建提示、JSON/字段校验、2 MiB 限额和无堆栈的稳定错误响应。DTO 只调用现有编译 API、IR formatter、serializer 和 VM；AST 由现有 AST dataclass 生成缩进文本。新增 `minilang ui [--port]`，现有 `check/compile/run` 路径和参数未改；`pyproject.toml` 声明静态包资源及安装版示例数据。新增 6 项 Web unittest，连同既有 CLI 兼容测试共 7 项定向测试通过。HTTP 集成测试需临时本机回环 socket，受限沙箱默认拒绝，授权后在 `127.0.0.1` 测试通过。生产 wheel 安装与静态服务验证留待最终验收。
-- 步骤 4（API/诊断/运行 UI）：新增有明确 DTO 类型和用户友好错误映射的同源 API client；页面载入 factorial/control_flow 示例，默认 factorial，支持优化开关、源码检查、运行、源码文件打开/保存、本地草稿。结果标签显示诊断、stdout/退出值/运行时诊断及 AST/IR/字节码；诊断根据 1 起始 Unicode code point 行列转换为 CodeMirror UTF-16 offset 并可点击定位。编辑源码或切换优化模式后旧编译产物标记过期且下载禁用；请求期间禁用重复操作，网络错误不会清空源码。前端 7 项 Vitest/RTL 测试通过，`npm run build` 通过；覆盖示例加载、语法高亮、文件打开/草稿、只检查不运行、运行输出、过期下载禁用和友好错误。当前只完成组件级/DOM 测试，真实浏览器流程待最终验收。
-- 步骤 5（产物检查与下载）：AST/IR/字节码标签显示 Python API 返回的纯文本；成功且当前源码/优化模式未变时，页面将 Base64 转成 `application/octet-stream` 并下载为 `program.mlbc`。Python API 测试已用现有 `deserialize` 读取响应字节码并由 VM 执行；前端测试验证各产物标签及新鲜编译后的下载名，编辑/切换优化模式后下载禁用。增加点击诊断定位到 astral 字符前方的 Unicode 列回归，以及部分 stdout + runtime trap 显示回归。当前前端 10 项 Vitest/RTL 测试通过，生产 build 通过。当前步骤完成。
-- 步骤 6（本地体验/窄屏）：补充 .ml 文件打开和 `program.ml` 源文件保存测试，验证打开的源码会写入 localStorage，并在重新挂载页面时恢复；优化开关变更和可用/禁用下载已有测试。窄屏上下排布、工具栏换行和结果标签横向滚动已通过生产 CSS 构建。前端目前 11 项 Vitest/RTL 测试通过，`npm run build` 通过。本步骤完成；需要继续最终验收、打包安装检查和服务端运行/关闭检查。
-- 步骤 7（最终验收）：已用最终锁文件执行 `npm ci`，审计结果 0 vulnerabilities；依赖锁定为 Vite 7.3.8、Vitest 4.1.12（Node 24.19.0）。`npm run test` 13 项通过，`npm run build` 通过；`python -m unittest discover -s minilang/tests -q` 89 项通过，`python -m compileall -q minilang` 通过。`python -m pip install -e .` 成功，安装后的 `minilang.exe --help` 显示新增 `ui` 命令，原有三个命令仍在。该环境的用户级 Python Scripts 目录不在 PATH；README 已记录 `python -m minilang.cli ui` 备用启动方式。干净 wheel 检查确认包含当前静态 index/JS/CSS 与两个允许示例；打包前清理了 setuptools 旧 build 缓存，避免把先前版本的 JS 放进 wheel。
-- 已启动真实 `minilang ui` 服务并验证同源页面/JS bundle HTTP 200、health/examples API、factorial 在优化/未优化下均为 `720`/退出 0，control_flow 两种模式均输出 `sum is ten`/退出 10。隔离 headless Edge 实际检查默认 factorial、检查不执行、运行、AST/IR/字节码标签、切换 control_flow、优化模式过期保护及 390px 窄屏布局；另用 Edge 截图参数做了桌面视觉检查。没有触碰用户已有 Edge 配置；测试后确认 8765 服务端口和 9222 调试端口均关闭。期间真实浏览器检查发现 CodeMirror 外部载入源码被误判为用户编辑，已改为只处理带 userEvent 的文档事务并加回归测试；HTTP 错误测试也促使服务先读取有界请求体再拒绝错误 Content-Type，避免客户端上传期间断连。
-- 当前步骤：全部 7/7 步骤完成；没有剩余 v1 功能或验收阻塞项。当前 Windows 会话的 `minilang.exe` 用户脚本目录不在 PATH，已在 README 提供模块启动方式。后续可选工作仍为编译器优化差分扩展、spill 优化和二进制 source map（规格允许后者缺省）。
+## 四、已完成的工作（接手时的现状）
 
-## 交接说明
+### 4.1 项目盘点结论（已全部读完现有代码）
 
-- 编译器核心和图形工作台 v1 均已通过本轮验收；服务绑定回环地址，生产 UI 由随包静态资源提供。
-- 当前没有必须继续的交付事项。后续可从 [FRONTEND-DEV.md](FRONTEND-DEV.md) 的 v1 规范扩展功能，但先更新需求与验收范围。
-- 实施必须遵守规格中的整数溢出/除法、短路求值、确定赋值、槽位上限、字节码边界与 VM 栈帧约束；不要静默放宽语言语义。
-- 可选的优化差分扩展和 spill 改进排在 GUI 交付之后；复杂寄存器引用可保留 typed local spill 回退。
-- 每完成一批工作，更新“当前进度”中的测试数、验证结果、限制与下一步。交接文档只记录本 MiniLang 项目。
-- 最近更新：2026-11-11；本机图形工作台、Python 标准库 API、npm 锁文件、打包资源与最终验收已完成。剩余项目事项均为可选改进。
+现有仓库是一个**完整成熟的 Python 编译器工程**，质量很高：
+- 管线：`lexer → parser(Pratt) → sema(类型+确定赋值+可达性) → lowering(TAC/CFG) → optimize(常量传播/折叠/CSE/DCE/分支剪枝) → assemble(栈式字节码) → verifier(类型化抽象解释) → vm`，外加 `cli.py`（check/compile/run/ui）与 `web.py`+`web/`（React+CodeMirror 本机工作台）。
+- 测试：`minilang/tests/` 10 个文件 **89 个用例**，含一致性测试（优化前后输出+退出码必须一致）、边界测试（i64 极值/255 参数/65535 槽位/字节码逐前缀截断）、确定性编译测试。**基线实测 89/89 OK**。
+- 与四阶段的对应关系：语言设计高度吻合（如 Python 的 `Op` 枚举 `CONST/LOAD_LOCAL/STORE_LOCAL/JUMP/JUMP_IF_FALSE` 与任务书 ISA 几乎一一对应），但任务要求的形式化对象（inductive AST、纯函数 eval、归纳证明、Monad 解释器、大步语义、编译正确性定理）**此前一件都不存在**。性质是"用 Lean 4 把已工程化验证的语言设计重新形式化"。
 
-## GitHub 发布进度
+### 4.2 Lean 侧进度：阶段 0（建包）已完成并验证
 
-- 2026-11-11：发布前检查确认项目源码、测试、示例、规范、交接文档、npm 锁文件和 `minilang/web_static` 均需纳入仓库；忽略 Python/Node 依赖与缓存、TypeScript 构建元数据、虚拟环境、打包产物及本地密钥配置。密钥扫描未发现凭据；`.gitignore` 已新增并确认生成缓存被排除、生产静态资源被纳入。
-- 已创建私有仓库 [`Dexter637/minilang-compiler`](https://github.com/Dexter637/minilang-compiler)，默认分支 `main`；首次提交和推送待完成。
-- 2026-11-11：完整项目首次提交 `441ab06` 已推送至 `main`，共 83 个文件，含前端源码、随 Python 包发布的静态资源、Python API/编译器、测试、案例、锁文件和项目文档；未纳入 `node_modules`、Python 缓存/字节码、TypeScript 构建缓存或本地密钥配置。
-- 已追加交接记录提交 `e298f0c`。通过 GitHub API/本机 Credential Manager 核验远端为私有仓库、默认分支为 `main`，远端 HEAD 为 `e298f0c2cdf5e112fc8bd8e28a568a1a7dabdc63`；远端存在 `.gitignore`、本交接文档和两个生产静态资源。工作区干净，`main` 跟踪 `origin/main`。
-- GitHub 插件连接目前返回空仓库列表，读取该私有仓库时返回 404；不影响本机 Git Credential Manager 的推送和读取。若后续要用插件直接操作此私有仓库，需要在 GitHub 连接的仓库访问设置中授权它访问此仓库。
-- 发布完成；本轮仅新增 `.gitignore` 和发布交接记录，未重跑编译器/前端测试；此前 v1 验收结果见上文。后续提交可直接使用本地 `origin/main` 跟踪关系。
+```
+D:\workspace\bianyiqi\lean\
+├─ lean-toolchain        # leanprover/lean4:v4.33.1
+├─ lakefile.toml         # name="MiniLang", defaultTargets=["MiniLang"], lean_lib MiniLang
+├─ MiniLang.lean         # 模块头注释（各阶段模块说明，import 随实施逐步启用）
+├─ lake-manifest.json    # lake 生成
+└─ .lake\build\...       # 构建产物
+```
+- `lake build` 已实测通过（首次 10s）。
+- **本机工具链已就绪**：`lean/lake/elan` 均在 `C:\Users\ASUS\.elan\bin\`，版本 Lean 4.33.1（x86_64-w64-windows-gnu）。
+- `MiniLang/` 子目录（各阶段 .lean 文件）**尚未创建**——这是接手人的第一步。
+
+### 4.3 用户已确认的决策（不要再来回问）
+
+| 决策点 | 已确认 |
+|---|---|
+| PDF 形式 | 四份分阶段 PDF（+可选合并总览） |
+| Lean 代码位置 | `lean/` 子目录，Python 工程原样保留 |
+| 数值语义 | Lean 侧用数学整数 `Int`（证明干净）；与 Python i64 回绕的差异在每份 PDF"工程对照"小节显式声明，i64 形式化列为展望 |
+| AST 形态 | 单一 `inductive Expr`（算术+布尔构造子）+ `eval : Expr → Env → Int` 与 `beval : Expr → Env → Bool` 双函数，贴合任务书字面签名 |
+| 定理方向 | 单向：大步语义 ⇒ 解释器结果；大步语义 ⇒ VM 最终状态（任务书只要求最终状态一致，不需逐指令轨迹对应） |
+
+## 五、既定实施计划（接手人按此继续）
+
+### Lean 包目标结构
+
+```
+lean/MiniLang/
+├─ Stage1/Arith.lean      # inductive Expr(Const|Var|Add|Sub|Mul|Eq|Less|And|Not)
+│                         # def Env := List (String × Int)；lookup；eval；beval
+├─ Stage2/Optimize.lean   # optimize（常量折叠+代数化简，Add e (Const 0)→e 等必须覆盖）
+│                         # theorem optimize_sound : ∀ env e, eval env (optimize e) = eval env e
+├─ Stage3/Stmt.lean       # inductive Stmt(Assign|Seq|If|While[|Skip])
+│                         # abbrev M := StateT Env (Except String)（若 core 版本签名不合意则自带10行定义）
+│                         # inductive Eval : Stmt → Env → Env → Prop（六条规则）
+│                         # theorem interpreter_sound : Eval s σ σ' → M.run (run s) σ = Except.ok σ'
+├─ Stage4/Instr.lean      # inductive Instr(Push|Load|Store|BinOp|Jmp Nat|JmpIfFalse Nat|Block Nat|Halt)
+│                         # compile : Stmt → List Instr（PLFA 式 Jmp 0 标记技巧）
+│                         # vm_step/vm_run；theorem compile_correct（最终状态单向一致）
+└─ Tests.lean             # 各阶段 #eval 冒烟（对应现有 Python 测试用例）
+```
+
+### 设计细节预设
+
+- Env 用关联列表；`lookup` 返回 `Option Int`，未绑定变量按 0 处理（或加 lookup 默认值引理，取证明最短路径，实施时定）。
+- 阶段三 Eval 规则：Assign / Seq（两条）/ If-true / If-false / While-end / While-iter。
+- 阶段四定理形式：
+  `theorem compile_correct : Eval s σ σ' → vm_run ⟨compile s, [], σ⟩ = some ⟨compile s, [], σ'⟩`
+  证明路线：逐指令不变式（栈内容守恒）+ 对 Eval 推导归纳。
+- 内核 ISA 不含 CALL/PRINT（任务书未要求，列为展望）；`Block Nat` 用于块结构化跳转以简化证明。
+
+### 每阶段收尾动作（固定流程）
+
+1. 写完 .lean 文件 → `lake build`（Gate B 绿）。
+2. 跑 Gate A 确认 89/89。
+3. 更新 `lean/MiniLang.lean` 头注释启用该阶段 import。
+4. 产出该阶段 PDF 到 `docs/`（结构：任务描述→设计决策→核心代码→证明思路与关键引理→运行验证（lake build/#eval 实际输出）→**与现有工程对照**）。
+5. todo 打勾，进入下一阶段。
+
+### 工期参考
+
+阶段1 约 0.5~1 天；阶段2 约 1 天；阶段3 约 1.5~2 天；阶段4 约 2~3 天（最难，占比最大）；PDF 产出约 1 天。
+
+## 六、已知问题与既定对策
+
+| # | 问题 | 对策 |
+|---|---|---|
+| 1 | `FRONTEND-DEV.md` 引用的 `MiniLang-Compiler-Spec.md` 在仓库中**缺失**（语言规格文档不存在） | 不阻塞改造；PDF 的"语言规格"内容以现有 Python 实现行为为准归纳；可在报告中注明 |
+| 2 | Lean `Int`（数学整数）与 Python i64 回绕语义存在分歧 | 已决策：接受分歧并在 PDF"工程对照"小节显式声明；i64 wrap 形式化列为展望 |
+| 3 | `elan toolchain list` 会输出 warning: failed to query latest release（网络受限查询失败） | 无害可忽略；不影响构建 |
+| 4 | 阶段四证明卡壳风险（全项目最大风险） | 三重保险已内建：ISA 最小化、单向最终状态定理、`Jmp 0` 标记技巧；仍卡则把 `vm_run` 改为结构递归定义 |
+| 5 | Windows 沙箱 `workspace-write`：只有会话工作区可写 | 所有产物写 `D:\workspace\bianyiqi` 内（`lean/`、`docs/`），不要写工作区外 |
+| 6 | 沙箱内**禁止捕获子进程输出**（`$x = & prog` 会因命名管道被拒） | 直接 `& prog args` 流式输出；或用文件重定向落盘后再读 |
+
+## 七、完成记录（原「下一步行动」，全部勾结）
+
+1. ✅ 双门禁基线复跑：Gate A 89/89 OK；Gate B 成功（Lean 4.33.1 / Lake 5.0.0）。
+2. ✅ 阶段一 `lean/MiniLang/Stage1/Arith.lean`：Expr/Env/lookup/putVar/eval/beval + 环境引理。
+3. ✅ 阶段二 `Stage2/Optimize.lean`：mk* 辅助函数 + optimize_sound 全称定理（结构归纳）。
+4. ✅ 阶段三 `Stage3/Stmt.lean`：M 单子 + runF 燃料解释器 + Eval 七规则 + 双向一致性
+   （interpreter_sound / runF_complete / eval_iff_runF）。
+5. ✅ 阶段四 `Stage4/Instr.lean`：ISA + vm_step/vm_runN/vm_run + compE/compB/compS +
+   compS_correct + compile_correct（含 vm_prog 机器可检验实例）。
+6. ✅ `docs/`：四份阶段报告 DOCX+PDF（build_stage_reports.py / export_stage_pdf.ps1 生成，
+   视觉验收通过）；主实验报告已更新（新增第六章 Lean 形式化内核、原总结章顺延为第七章，
+   update_main_report.py / export_main_report_pdf.ps1）。
+7. ✅ 终验：Gate A/B 复跑绿色。双载体定位：Python=工程实现（抽样测试验证），
+   Lean=形式化内核（全称定理验证），同语义互补。
+
+## 八、验证命令速查
+
+```powershell
+# Gate A：现有编译器安全网（在 D:\workspace\bianyiqi 根目录）
+python -m unittest discover -s minilang/tests -q        # 期望: OK, 89 tests
+
+# Gate B：Lean 构建（在 D:\workspace\bianyiqi\lean）
+lake build                                              # 期望: Build completed successfully
+
+# 示例程序手工冒烟（可选）
+python -m minilang.cli run examples/factorial.ml        # 期望输出 720
+```

@@ -1,0 +1,4 @@
+# 视觉验收渲染图（由 pdftoppm 重新生成，不入库）
+render/
+render_main/
+render_paper/
